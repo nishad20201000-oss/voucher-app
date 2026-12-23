@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vouchers</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 20px; min-height: 100vh;
+         background: linear-gradient(135deg, #667eea 0%, #764ba2 50%, #f093fb 100%); }
+  .box { max-width: 440px; margin: 30px auto; background: #fff; padding: 26px; border-radius: 20px;
+         box-shadow: 0 12px 35px rgba(0,0,0,0.25); }
+  h2 { margin-top: 0; color: #4a3aa7; text-align: center; }
+  h3 { color: #764ba2; margin: 24px 0 8px; }
+  input, textarea { width: 100%; padding: 13px; margin-top: 10px; font-size: 16px; border: 2px solid #e0d8f5;
+         border-radius: 12px; outline: none; }
+  input:focus, textarea:focus { border-color: #764ba2; }
+  button { width: 100%; padding: 13px; margin-top: 10px; font-size: 16px; color: #fff; border: none;
+         border-radius: 12px; cursor: pointer; background: linear-gradient(90deg, #667eea, #764ba2); }
+  button.red { background: linear-gradient(90deg, #ff6a6a, #e0245e); }
+  button.green { background: linear-gradient(90deg, #11998e, #38ef7d); }
+  button.grey { background: #8a8a9a; }
+  .welcome { text-align: center; font-size: 20px; color: #4a3aa7; margin-bottom: 6px; }
+  .code { font-size: 26px; font-weight: bold; letter-spacing: 1px; color: #fff; padding: 16px; margin-top: 12px;
+         border-radius: 14px; text-align: center; word-break: break-all;
+         background: linear-gradient(135deg, #11998e, #38ef7d); }
+  .msg { color: #e0245e; margin-top: 10px; text-align: center; font-weight: 600; }
+  .row { display: flex; gap: 8px; }
+  .row input { margin-top: 10px; }
+  .row button { width: auto; padding: 13px 18px; }
+  .item { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; margin-top: 6px;
+         background: #f6f2ff; border-radius: 10px; gap: 8px; }
+  .item button { width: auto; margin: 0; padding: 7px 12px; font-size: 14px; }
+  .item input { width: 60px; margin: 0; padding: 6px; text-align: center; }
+  .used { color: #e0245e; font-size: 13px; }
+  .small { font-size: 13px; color: #666; }
+  .uitem { display: block; }
+  .uitem .rrow { display: flex; gap: 8px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
+  .uitem .rrow input { flex: 1; min-width: 120px; width: auto; }
+  .tabs { display: flex; gap: 8px; margin-top: 6px; }
+  .tabs button { flex: 1; background: #e8e2f7; color: #4a3aa7; font-weight: 600; }
+  .tabs button.active { background: linear-gradient(90deg, #667eea, #764ba2); color: #fff; }
+  .code.prev { font-size: 20px; padding: 12px; background: linear-gradient(135deg, #667eea, #764ba2); }
+</style>
+</head>
+<body>
+<div class="box" id="app"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getFirestore, doc, getDoc, setDoc, deleteDoc, updateDoc, collection, getDocs, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+// ---- KEEP YOUR OWN FIREBASE CONFIG HERE (copy it from your current index.html) ----
+const firebaseConfig = {
+  apiKey: "AIzaSyBc_dFmhaxn8G8XEsYPTaVwN-Hb4fYBOeQ",
+  authDomain: "voucher-app-3ca15.firebaseapp.com",
+  projectId: "voucher-app-3ca15",
+  appId: "1:156347178900:web:8f01b6143b04a35d69b981"
+};
+// ---- KEEP YOUR OWN ADMIN PASSWORD HERE ----
+const ADMIN_PASSWORD = "Nishad4321";
+// ---- TELEGRAM NOTIFICATION (bot token + your chat id) ----
+const TELEGRAM_TOKEN = "9075296277:AAHhpefz3a_TkJhdGa2jQTSHRQoPXzuaFpE";
+const TELEGRAM_CHAT_ID = "9058670594";
+
+const db = getFirestore(initializeApp(firebaseConfig));
+const app = document.getElementById("app");
+// ---- Phone/browser back: one step back inside the app (no visible button) ----
+let __navStack = [], __navCurrent = null, __navPopping = false;
+function __navEnter(name, render, reset) {
+  if (__navPopping) { __navCurrent = name; return; }
+  if (reset) { __navStack = [{ name, render }]; }
+  else if (__navCurrent === name && __navStack.length) { __navStack[__navStack.length - 1] = { name, render }; }
+  else { __navStack.push({ name, render }); }
+  __navCurrent = name;
+}
+try { history.pushState({ __vnav: 1 }, "", location.href); } catch (e) {}
+window.addEventListener("popstate", () => {
+  if (__navStack.length > 1) {
+    __navStack.pop();
+    const prev = __navStack[__navStack.length - 1];
+    __navPopping = true;
+    try { prev.render(); } finally { __navPopping = false; }
+    try { history.pushState({ __vnav: 1 }, "", location.href); } catch (e) {}
+  } else {
+    history.back();
+  }
+});
+
+const today = () => new Date().toISOString().slice(0, 10);
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Sends a notification to the admin phone. Never shows the voucher code.
+async function notifyAdmin(fileNo, name, isTest) {
+  const now = new Date();
+  const date = now.toLocaleDateString("en-GB", { timeZone: "Asia/Dubai" });
+  const time = now.toLocaleTimeString("en-US", { timeZone: "Asia/Dubai", hour: "numeric", minute: "2-digit" });
+  const text = isTest
+    ? "Test notification - voucher app OK\nDate: " + date + "\nTime: " + time
+    : "Name: " + (name || "-") + "\nFile: " + fileNo + "\nDate: " + date + "\nTime: " + time + "\nTook a voucher code";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch("https://api.telegram.org/bot" + TELEGRAM_TOKEN + "/sendMessage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text: text }),
+        keepalive: true,
+        signal: AbortSignal.timeout(5000)
+      });
+      if (res.ok) return;
+    } catch (e) { /* if notification fails, retry once below; the user still gets the code */ }
+    if (attempt === 0) await new Promise(r => setTimeout(r, 800));
+  }
+}
+
+// General daily limit, used for anyone who has no personal limit
+async function getLimit() {
+  const s = await getDoc(doc(db, "settings", "main"));
+  return s.exists() ? s.data().dailyLimit : 2;
+}
+
+// ---------- USER PAGE ----------
+function showUserPage() {
+  __navEnter("user", () => showUserPage(), true);
+  app.innerHTML = `<h2>Enter your file number</h2>
+    <input id="fn" placeholder="File number">
+    <button id="go">Get code</button>
+    <div class="msg" id="msg"></div>`;
+  document.getElementById("go").onclick = getVoucher;
+}
+
+async function getVoucher() {
+  const fn = document.getElementById("fn").value.trim();
+  const msg = document.getElementById("msg");
+  if (!fn) return;
+  if (fn === "admin") return showAdminLogin();
+  msg.textContent = "Please wait...";
+  try {
+    const generalLimit = await getLimit();
+    const userRef = doc(db, "users", fn);
+    const result = await runTransaction(db, async (tx) => {
+      const u = await tx.get(userRef);
+      if (!u.exists()) throw new Error("File number not found");
+      let d = u.data();
+      const name = d.name || "";
+      // personal limit if set, otherwise the general limit
+      const limit = (typeof d.limit === "number") ? d.limit : generalLimit;
+      let count = d.count || 0;
+      if (d.date !== today()) count = 0;
+      if (count >= limit) throw new Error("Daily limit reached. Try again tomorrow.");
+      const snap = await getDocs(collection(db, "vouchers"));
+      const free = snap.docs.find(x => !x.data().used);
+      if (!free) throw new Error("No vouchers available right now.");
+      tx.update(doc(db, "vouchers", free.id), { used: true, usedBy: fn, usedName: name, usedOn: today() });
+      const now = Date.now();
+      const dayMs = 24 * 60 * 60 * 1000;
+      const history = (Array.isArray(d.history) ? d.history : [])
+        .filter(h => h && h.code && typeof h.at === "number" && now - h.at < dayMs);
+      history.push({ code: free.data().code, at: now });
+      const updated = Object.assign({}, d, { name: name, date: today(), count: count + 1, history: history });
+      if (typeof d.limit === "number") updated.limit = d.limit;
+      tx.set(userRef, updated);
+      return { code: free.data().code, name: name, history: history.slice().reverse() };
+    });
+    await notifyAdmin(fn, result.name);
+    showCodePage(result.code, result.name, result.history);
+  } catch (e) {
+    msg.textContent = e.message;
+  }
+}
+
+function showCodePage(code, name, history) {
+  __navEnter("code", () => showCodePage(code, name, history));
+  const hello = name ? `<div class="welcome">Welcome, ${esc(name)}</div>` : "";
+  const now = Date.now();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const list = (Array.isArray(history) && history.length ? history : [{ code: code, at: now }])
+    .filter(h => h && h.code && (typeof h.at !== "number" || now - h.at < dayMs));
+  const codes = list.map((h, i) => `<div class="code${i ? " prev" : ""}">${esc(h.code)}</div>`).join("");
+  app.innerHTML = `${hello}<h2>Your code</h2>${codes}
+    <button id="back">Back</button>`;
+  document.getElementById("back").onclick = showUserPage;
+}
+
+// ---------- ADMIN PAGE ----------
+function showAdminLogin() {
+  __navEnter("adminLogin", () => showAdminLogin());
+  app.innerHTML = `<h2>Admin</h2><input id="pw" type="password" placeholder="Password">
+    <button id="login">Login</button><div class="msg" id="msg"></div>`;
+  document.getElementById("login").onclick = () => {
+    if (document.getElementById("pw").value === ADMIN_PASSWORD) showAdmin();
+    else document.getElementById("msg").textContent = "Wrong password";
+  };
+}
+
+async function showAdmin(tab) {
+  tab = (tab === "vouchers") ? "vouchers" : "users";
+  __navEnter("admin-" + tab, () => showAdmin(tab));
+  const tabs = `<div class="tabs">
+      <button id="tabusers" class="${tab === "users" ? "active" : ""}">Users</button>
+      <button id="tabvouchers" class="${tab === "vouchers" ? "active" : ""}">Vouchers</button>
+    </div>`;
+  let body = "";
+  let vouchers = null;
+  if (tab === "users") {
+    const limit = await getLimit();
+    const users = await getDocs(collection(db, "users"));
+    body = `<h3>General daily limit: ${limit}</h3>
+    <div class="small">Used for anyone without a personal limit.</div>
+    <div class="row"><input id="lim" type="number" value="${limit}"><button id="setlim">Save</button></div>
+
+    <h3>Users (${users.size})</h3>
+    <input id="newuser" placeholder="File number">
+    <input id="newname" placeholder="Name">
+    <input id="newlimit" type="number" placeholder="Personal daily limit (optional)">
+    <button id="adduser" class="green">Add user</button>
+    ${users.docs.map(u => {
+      const d = u.data();
+      const personal = (typeof d.limit === "number") ? d.limit : "";
+      return `<div class="item uitem" data-uid="${esc(u.id)}"><div><b>${esc(u.id)}</b> ${esc(d.name || "no name")}</div>
+        <div class="rrow"><span class="small">limit</span>
+        <input class="ulim" type="number" value="${personal}" placeholder="${limit}" style="width:60px;flex:none"></div>
+        <div class="rrow"><button class="green usave" data-id="${esc(u.id)}">Save</button>
+        <button class="red rmu" data-id="${esc(u.id)}">Remove</button></div></div>`;
+    }).join("")}`;
+  } else {
+    vouchers = await getDocs(collection(db, "vouchers"));
+    const free = vouchers.docs.filter(v => !v.data().used).length;
+    body = `<h3>Vouchers (${free} available of ${vouchers.size})</h3>
+    <textarea id="newv" rows="4" placeholder="One voucher code per line"></textarea>
+    <button id="addv" class="green">Add vouchers</button>
+    <button id="resetv">Reset used vouchers</button>
+    ${vouchers.docs.map(v => {
+      const d = v.data();
+      const who = d.used ? `<div class="used">used by ${esc(d.usedBy || "")} ${esc(d.usedName || "")} on ${esc(d.usedOn || "")}</div>` : "";
+      return `<div class="item"><span>${esc(d.code)}${who}</span><button class="red rmv" data-id="${v.id}">Remove</button></div>`;
+    }).join("")}`;
+  }
+  app.innerHTML = `<h2>Admin panel</h2>${tabs}${body}
+    <button id="testnotify" class="green" style="margin-top:20px">Test Notification</button>
+    <button id="exit" class="grey">Exit admin</button>`;
+
+  document.getElementById("tabusers").onclick = () => { if (tab !== "users") showAdmin("users"); };
+  document.getElementById("tabvouchers").onclick = () => { if (tab !== "vouchers") showAdmin("vouchers"); };
+  if (tab === "users") {
+    document.getElementById("setlim").onclick = async () => {
+      await setDoc(doc(db, "settings", "main"), { dailyLimit: Number(document.getElementById("lim").value) });
+      showAdmin("users");
+    };
+    document.getElementById("adduser").onclick = async () => {
+      const id = document.getElementById("newuser").value.trim();
+      const name = document.getElementById("newname").value.trim();
+      const lim = document.getElementById("newlimit").value.trim();
+      if (!id) return;
+      const ref = doc(db, "users", id);
+      const cur = await getDoc(ref);
+      const data = cur.exists() ? Object.assign({}, cur.data()) : { date: "", count: 0 };
+      if (name) data.name = name; else if (!data.name) data.name = "";
+      if (lim !== "") data.limit = Number(lim);
+      await setDoc(ref, data);
+      showAdmin("users");
+    };
+    document.querySelectorAll(".usave").forEach(b => b.onclick = async () => {
+      const box = b.closest(".uitem");
+      const ref = doc(db, "users", b.dataset.id);
+      const cur = await getDoc(ref);
+      const data = Object.assign({}, cur.data());
+      const val = box.querySelector(".ulim").value.trim();
+      if (val === "") delete data.limit; else data.limit = Number(val);
+      await setDoc(ref, data);
+      showAdmin("users");
+    });
+    document.querySelectorAll(".rmu").forEach(b => b.onclick = async () => { await deleteDoc(doc(db, "users", b.dataset.id)); showAdmin("users"); });
+  } else {
+    document.getElementById("addv").onclick = async () => {
+      const lines = document.getElementById("newv").value.split("\n").map(x => x.trim()).filter(Boolean);
+      for (const code of lines) await setDoc(doc(collection(db, "vouchers")), { code, used: false });
+      showAdmin("vouchers");
+    };
+    document.getElementById("resetv").onclick = async () => {
+      if (!confirm("Make all used vouchers available again?")) return;
+      for (const v of vouchers.docs) {
+        if (v.data().used) await updateDoc(doc(db, "vouchers", v.id), { used: false, usedBy: "", usedName: "", usedOn: "" });
+      }
+      showAdmin("vouchers");
+    };
+    document.querySelectorAll(".rmv").forEach(b => b.onclick = async () => { await deleteDoc(doc(db, "vouchers", b.dataset.id)); showAdmin("vouchers"); });
+  }
+  document.getElementById("testnotify").onclick = async (e) => { e.target.textContent = "Sending..."; await notifyAdmin("", "", true); e.target.textContent = "Test Notification"; };
+  document.getElementById("exit").onclick = showUserPage;
+}
+
+showUserPage();
+</script>
+</body>
+</html>
